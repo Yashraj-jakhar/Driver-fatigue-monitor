@@ -1,5 +1,5 @@
-fastapi
-uvicorn
+fastapi==0.115.12
+uvicorn==0.34.0
 mediapipe==0.10.20
 numpy
 scikit-learn
