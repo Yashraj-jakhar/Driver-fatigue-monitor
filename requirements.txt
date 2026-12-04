@@ -1,0 +1,10 @@
+opencv-python
+mediapipe==0.10.14
+numpy
+pandas
+scikit-learn
+scikit-image
+matplotlib
+joblib
+pygame
+streamlit

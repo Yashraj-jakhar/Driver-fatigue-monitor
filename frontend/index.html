@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver Fatigue &amp; Distraction Monitor</title>
+<style>
+  :root { --bg:#0f1720; --card:#18222e; --line:#2a3846; --text:#e8eef4; --muted:#8fa1b3;
+          --green:#22c55e; --red:#ef4444; --orange:#f59e0b; --grey:#64748b; --blue:#3b82f6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:1.15rem; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:.85rem; }
+  nav { display:flex; gap:6px; padding:10px 20px 0; }
+  nav button { background:none; border:0; color:var(--muted); padding:8px 14px; cursor:pointer;
+               font-size:.95rem; border-bottom:2px solid transparent; }
+  nav button.active { color:var(--text); border-bottom-color:var(--blue); }
+  main { max-width:960px; margin:0 auto; padding:16px 20px 40px; }
+  .hidden { display:none; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .stage { position:relative; border-radius:12px; overflow:hidden; background:#000;
+           border:4px solid var(--grey); transition:border-color .15s; }
+  .stage video { width:100%; display:block; transform:scaleX(-1); }
+  .banner { position:absolute; left:0; right:0; top:0; padding:10px 14px; font-weight:700;
+            font-size:1.4rem; background:rgba(0,0,0,.45); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; align-items:center; }
+  button.btn { background:var(--blue); color:#fff; border:0; border-radius:8px; padding:10px 18px;
+               font-size:.95rem; cursor:pointer; }
+  button.btn.stop { background:var(--red); }
+  button.btn.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-top:12px; }
+  .metric { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .metric small { color:var(--muted); display:block; font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; }
+  .metric b { font-size:1.25rem; }
+  .msg { color:var(--muted); font-size:.85rem; margin-top:10px; }
+  .err { color:var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:.88rem; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; font-size:.75rem; text-transform:uppercase; }
+  .tag { padding:2px 8px; border-radius:99px; font-size:.75rem; font-weight:700; }
+  .tag.DROWSY { background:#7f1d1d; color:#fecaca; } .tag.DISTRACTED { background:#78350f; color:#fde68a; }
+  .scroll { overflow-x:auto; }
+  label { color:var(--muted); font-size:.9rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Driver Fatigue &amp; Distraction Monitor</h1>
+  <p>Webcam face landmarks (EAR, MAR, head pose) and a trained eye-state model detect drowsiness and distraction in real time.</p>
+</header>
+<nav>
+  <button id="tabMonitor" class="active">Live monitor</button>
+  <button id="tabHistory">Alert history</button>
+</nav>
+<main>
+  <section id="monitor">
+    <div class="stage" id="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="banner" id="banner">Camera is off</div>
+    </div>
+    <div class="row">
+      <button class="btn" id="toggle">Start camera</button>
+      <label><input type="checkbox" id="mute"> Mute beep</label>
+      <span class="msg" id="status"></span>
+    </div>
+    <div class="grid">
+      <div class="metric"><small>Eye aspect ratio</small><b id="mEar">-</b></div>
+      <div class="metric"><small>Mouth aspect ratio</small><b id="mMar">-</b></div>
+      <div class="metric"><small>Head pitch</small><b id="mPitch">-</b></div>
+      <div class="metric"><small>Head yaw</small><b id="mYaw">-</b></div>
+      <div class="metric"><small>Eye model</small><b id="mModel">-</b></div>
+      <div class="metric"><small>Eyes closed for</small><b id="mClosed">-</b></div>
+      <div class="metric"><small>Head away for</small><b id="mAway">-</b></div>
+      <div class="metric"><small>Server delay</small><b id="mLat">-</b></div>
+    </div>
+    <p class="msg">Frames are analysed on the server and are not saved. Only alert events (time, state, numbers) are stored. Sit facing the camera in good light.</p>
+  </section>
+
+  <section id="history" class="hidden">
+    <div class="grid" style="margin-top:0">
+      <div class="metric"><small>Total alerts</small><b id="sTotal">0</b></div>
+      <div class="metric"><small>Drowsy</small><b id="sDrowsy">0</b></div>
+      <div class="metric"><small>Distracted</small><b id="sDistracted">0</b></div>
+      <div class="metric"><small>Last 24 hours</small><b id="sDay">0</b></div>
+    </div>
+    <div class="card scroll" style="margin-top:12px">
+      <table>
+        <thead><tr><th>Time</th><th>State</th><th>Reason</th><th>EAR</th><th>MAR</th><th>Pitch</th><th>Yaw</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="7" class="msg">No alerts yet.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="row"><button class="btn ghost" id="clear">Clear history</button></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = { ALERT:'var(--green)', DROWSY:'var(--red)', DISTRACTED:'var(--orange)', NO_FACE:'var(--grey)' };
+const LABELS = { ALERT:'ALERT', DROWSY:'DROWSY', DISTRACTED:'DISTRACTED', NO_FACE:'NO FACE FOUND' };
+const SEND_EVERY_MS = 150;       // minimum gap between frames
+const FRAME_WIDTH = 480;         // size of the picture sent to the server
+
+let stream = null, session = null, running = false, audioCtx = null, lastBeep = 0;
+const video = $('video'), canvas = document.createElement('canvas');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- tabs ----------
+function showTab(name) {
+  $('monitor').classList.toggle('hidden', name !== 'monitor');
+  $('history').classList.toggle('hidden', name !== 'history');
+  $('tabMonitor').classList.toggle('active', name === 'monitor');
+  $('tabHistory').classList.toggle('active', name === 'history');
+  if (name === 'history') refreshHistory();
+}
+$('tabMonitor').onclick = () => showTab('monitor');
+$('tabHistory').onclick = () => showTab('history');
+
+// ---------- beep ----------
+function beep(freq) {
+  if ($('mute').checked || !audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = 'square'; o.frequency.value = freq; g.gain.value = 0.08;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + 0.2);
+}
+
+// ---------- camera + loop ----------
+async function newSession() {
+  const r = await fetch('/api/session', { method: 'POST' });
+  if (!r.ok) throw new Error('Could not start a session');
+  session = (await r.json()).session;
+}
+
+async function start() {
+  $('status').textContent = ''; $('status').classList.remove('err');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+  } catch (e) {
+    $('status').textContent = 'Camera blocked or not found. Allow camera access and use an https link.';
+    $('status').classList.add('err'); return;
+  }
+  video.srcObject = stream; await video.play();
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  try { await newSession(); } catch (e) { $('status').textContent = e.message; $('status').classList.add('err'); return; }
+  running = true;
+  $('toggle').textContent = 'Stop camera'; $('toggle').classList.add('stop');
+  loop();
+}
+
+function stop() {
+  running = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+  $('toggle').textContent = 'Start camera'; $('toggle').classList.remove('stop');
+  setBanner('Camera is off', 'NO_FACE');
+}
+$('toggle').onclick = () => running ? stop() : start();
+
+async function loop() {
+  while (running) {
+    const t0 = performance.now();
+    try { await sendFrame(); $('status').textContent = ''; }
+    catch (e) { $('status').textContent = 'Connection problem: ' + e.message; $('status').classList.add('err'); await sleep(1000); }
+    await sleep(Math.max(0, SEND_EVERY_MS - (performance.now() - t0)));
+  }
+}
+
+async function sendFrame() {
+  if (!video.videoWidth) return;
+  canvas.width = FRAME_WIDTH;
+  canvas.height = Math.round(FRAME_WIDTH * video.videoHeight / video.videoWidth);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.75));
+  let r = await fetch('/api/analyze?session=' + session, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+  if (r.status === 404) { await newSession(); return; }          // server restarted: start a new session
+  if (!r.ok) throw new Error('server returned ' + r.status);
+  show(await r.json());
+}
+
+// ---------- show results ----------
+function setBanner(text, state) {
+  $('banner').textContent = text;
+  $('stage').style.borderColor = COLORS[state] || COLORS.NO_FACE;
+  $('banner').style.color = COLORS[state] || '#fff';
+}
+const fmt = (v, d = 2) => (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
+
+function show(r) {
+  let text = LABELS[r.state] || r.state;
+  if (r.reason && r.state !== 'NO_FACE') text += ' (' + r.reason + ')';
+  setBanner(text, r.state);
+  $('mEar').textContent = fmt(r.ear); $('mMar').textContent = fmt(r.mar);
+  $('mPitch').textContent = r.pitch === null ? '-' : fmt(r.pitch, 0) + '\u00b0';
+  $('mYaw').textContent = r.yaw === null ? '-' : fmt(r.yaw, 0) + '\u00b0';
+  $('mModel').textContent = r.model_closed === null ? 'EAR only' : (r.model_closed ? 'CLOSED' : 'OPEN');
+  $('mClosed').textContent = fmt(r.t_closed, 1) + ' s';
+  $('mAway').textContent = fmt(r.t_dist, 1) + ' s';
+  $('mLat').textContent = fmt(r.latency_ms, 0) + ' ms';
+  if (r.alarm && Date.now() - lastBeep > 800) { beep(r.state === 'DROWSY' ? 1200 : 800); lastBeep = Date.now(); }
+}
+
+// ---------- history ----------
+async function refreshHistory() {
+  try {
+    const [ev, st] = await Promise.all([fetch('/api/events?limit=30').then(r => r.json()), fetch('/api/stats').then(r => r.json())]);
+    $('sTotal').textContent = st.total; $('sDrowsy').textContent = st.drowsy;
+    $('sDistracted').textContent = st.distracted; $('sDay').textContent = st.last_24h;
+    const body = $('rows'); body.innerHTML = '';
+    if (!ev.length) { body.innerHTML = '<tr><td colspan="7" class="msg">No alerts yet.</td></tr>'; return; }
+    for (const e of ev) {
+      const tr = document.createElement('tr');
+      const cells = [new Date(e.time).toLocaleString(), null, e.reason, fmt(e.ear), fmt(e.mar), fmt(e.pitch, 0), fmt(e.yaw, 0)];
+      cells.forEach((c, i) => {
+        const td = document.createElement('td');
+        if (i === 1) { const s = document.createElement('span'); s.className = 'tag ' + e.state; s.textContent = e.state; td.appendChild(s); }
+        else td.textContent = c;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    }
+  } catch (e) { /* ignore: the next refresh will try again */ }
+}
+setInterval(() => { if (!$('history').classList.contains('hidden')) refreshHistory(); }, 4000);
+$('clear').onclick = async () => { await fetch('/api/events/clear', { method: 'POST' }); refreshHistory(); };
+</script>
+</body>
+</html>
